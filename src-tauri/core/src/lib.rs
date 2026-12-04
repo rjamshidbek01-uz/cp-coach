@@ -1,0 +1,82 @@
+//! CP Coach core: database, source adapters, engines and the command API.
+//! Has no dependency on Tauri so it can be unit-tested and served to a
+//! browser test harness by `coach-devserver`.
+
+pub mod ai;
+pub mod analytics;
+pub mod api;
+pub mod dashboard;
+pub mod contests;
+pub mod data;
+pub mod focus;
+pub mod graph;
+pub mod notebook;
+pub mod notify;
+pub mod recommend;
+pub mod sessions;
+pub mod tasks;
+pub mod timetable;
+pub mod db;
+pub mod error;
+pub mod http;
+pub mod problems;
+pub mod secrets;
+pub mod settings;
+pub mod sources;
+pub mod srs;
+pub mod sync;
+pub mod taxonomy;
+pub mod time;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub use error::{CoachError, Result};
+
+/// Delivers a native notification. Implemented by the desktop shell.
+pub trait Notifier: Send + Sync {
+    fn notify(&self, title: &str, body: &str) -> bool;
+}
+
+pub struct NullNotifier;
+impl Notifier for NullNotifier {
+    fn notify(&self, title: &str, body: &str) -> bool {
+        log::info!("notification (no notifier attached): {title}: {body}");
+        true
+    }
+}
+
+#[derive(Clone)]
+pub struct Core {
+    pub db: db::Db,
+    pub http: http::Http,
+    pub notifier: Arc<dyn Notifier>,
+    pub data_dir: PathBuf,
+    locks: Arc<std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+}
+
+impl Core {
+    pub fn open(data_dir: &Path, notifier: Arc<dyn Notifier>) -> Result<Core> {
+        std::fs::create_dir_all(data_dir)?;
+        let db = db::Db::open(&data_dir.join("coach.db"))?;
+        Self::with_db(db, data_dir, notifier)
+    }
+
+    pub fn in_memory() -> Result<Core> {
+        let dir = std::env::temp_dir().join("cp-coach-test");
+        Self::with_db(db::Db::open_in_memory()?, &dir, Arc::new(NullNotifier))
+    }
+
+    fn with_db(db: db::Db, data_dir: &Path, notifier: Arc<dyn Notifier>) -> Result<Core> {
+        taxonomy::seed(&db)?;
+        sync::ensure_state_rows(&db)?;
+        let http = http::Http::new(db.clone())?;
+        Ok(Core { db, http, notifier, data_dir: data_dir.to_path_buf(), locks: Arc::new(std::sync::Mutex::new(HashMap::new())) })
+    }
+
+    pub fn source_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut m = self.locks.lock().unwrap();
+        m.entry(id.to_string()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
+    }
+}

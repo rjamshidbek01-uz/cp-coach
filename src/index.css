@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "JetBrains Mono", ui-monospace, monospace;
+  --color-ink-950: #0b0e14;
+  --color-ink-900: #10141c;
+  --color-ink-850: #151a23;
+  --color-ink-800: #1b212c;
+  --color-ink-700: #262e3b;
+  --color-ink-600: #364152;
+  --color-ink-500: #5b6678;
+  --color-ink-400: #8590a2;
+  --color-ink-300: #aeb6c4;
+  --color-ink-200: #d3d8e0;
+  --color-ink-100: #eceff3;
+  --color-accent-300: #6ee7b7;
+  --color-accent-400: #34d399;
+  --color-accent-500: #10b981;
+  --color-accent-600: #059669;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-ink-950 text-ink-200 font-sans antialiased;
+  font-size: 14px;
+}
+::selection { background: rgba(52, 211, 153, 0.3); }
+*:focus-visible { outline: 2px solid var(--color-accent-400); outline-offset: 2px; border-radius: 4px; }
+.tabular { font-variant-numeric: tabular-nums; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--color-ink-700); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

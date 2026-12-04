@@ -1,0 +1,126 @@
+name: Windows release
+
+# Builds the Windows installers (NSIS .exe and MSI) for x86_64-pc-windows-msvc,
+# then installs each one on a clean Windows runner and checks that the app
+# actually starts, creates its database and uninstalls cleanly.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write # only used to attach installers to a GitHub Release on tags
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  build:
+    name: Test and build installers
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Frontend type check and unit tests
+        run: |
+          npx tsc -b
+          npm test
+
+      - name: Core unit and acceptance tests (Windows)
+        working-directory: src-tauri
+        run: cargo test -p coach-core --target ${{ env.TARGET }}
+
+      - name: Build installers
+        run: npx tauri build --target ${{ env.TARGET }} --bundles nsis,msi --ci
+
+      - name: Collect installers
+        id: collect
+        shell: pwsh
+        run: |
+          $bundle = "src-tauri/target/$env:TARGET/release/bundle"
+          $exe = Get-ChildItem "$bundle/nsis" -Filter *-setup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $msi = Get-ChildItem "$bundle/msi" -Filter *.msi -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "No NSIS installer was produced in $bundle/nsis" }
+          if (-not $msi) { throw "No MSI installer was produced in $bundle/msi" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $exe.FullName, $msi.FullName out/
+          Get-ChildItem out | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Add-Content out/SHA256SUMS.txt
+            "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) | Write-Host
+          }
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: cp-coach-windows-installers
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    name: Install and launch (${{ matrix.kind }})
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [nsis, msi]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cp-coach-windows-installers
+          path: installers
+      - name: Install, launch, check and uninstall
+        shell: pwsh
+        run: ./scripts/verify-windows-install.ps1 -Kind ${{ matrix.kind }} -InstallerDir installers
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-logs-${{ matrix.kind }}
+          path: verify-logs/*
+          if-no-files-found: ignore
+
+  release:
+    name: Attach installers to the GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cp-coach-windows-installers
+          path: installers
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
+          fail_on_unmatched_files: true
