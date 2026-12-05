@@ -295,7 +295,7 @@ fn parse_day(s: &str) -> Option<i32> {
     t.parse::<i32>().ok().map(|n| if (1..=7).contains(&n) { n - 1 } else { n }).filter(|n| (0..=6).contains(n))
 }
 
-/// CSV columns: title,kind,day,start,end[,date,notes]. `day` accepts Mon..Sun, 1-7 or Uzbek/Russian short names.
+/// CSV columns: title,kind,day,start,end[,date,notes]. `day` accepts Mon..Sun, 1-7, Uzbek/Russian short names, or "daily".
 pub fn import_csv(db: &Db, text: &str, replace: bool) -> Result<Value> {
     let mut rdr = csv::ReaderBuilder::new().flexible(true).trim(csv::Trim::All).from_reader(text.as_bytes());
     let headers: Vec<String> = rdr.headers()?.iter().map(|h| h.to_lowercase()).collect();
@@ -324,7 +324,13 @@ pub fn import_csv(db: &Db, text: &str, replace: bool) -> Result<Value> {
             date: if date.is_empty() { None } else { Some(date.clone()) },
             start: g(cs),
             end: g(ce),
-            recurrence: if date.is_empty() { "weekly".into() } else { "once".into() },
+            recurrence: if !date.is_empty() {
+                "once".into()
+            } else if ["daily", "every day", "everyday", "har kuni", "ежедневно"].contains(&g(cd).trim().to_lowercase().as_str()) {
+                "daily".into()
+            } else {
+                "weekly".into()
+            },
             valid_from: None,
             valid_to: None,
             notes: { let n = g(cn); if n.is_empty() { None } else { Some(n) } },
@@ -396,6 +402,11 @@ mod tests {
         let r = import_csv(&db, csv, false).unwrap();
         assert_eq!(r["imported"], 2);
         assert_eq!(r["errors"].as_array().unwrap().len(), 1);
+        // "daily" rows apply to every day of the week
+        let r = import_csv(&db, "title,kind,day,start,end\nSleep,sleep,daily,23:00,07:00\n", false).unwrap();
+        assert_eq!(r["imported"], 1, "{r}");
+        let rows = list(&db).unwrap();
+        assert!(rows.as_array().unwrap().iter().any(|x| x["title"] == "Sleep" && x["recurrence"] == "daily"));
     }
     #[test]
     fn no_timetable_uses_profile_estimate() {
