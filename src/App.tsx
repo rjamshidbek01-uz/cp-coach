@@ -5,6 +5,7 @@ import { setDisplayOffset, tzLabel } from "./lib/format";
 import { useQuery } from "./lib/hooks";
 import { go, useRoute } from "./lib/router";
 import { cx, Loading, ToastProvider } from "./components/ui";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Plan = lazy(() => import("./pages/Plan"));
@@ -62,7 +63,7 @@ export default function App() {
   if (route.path === "compact") {
     return (
       <ToastProvider>
-        <Suspense fallback={null}><Compact /></Suspense>
+        <ErrorBoundary label="The compact view"><Suspense fallback={null}><Compact /></Suspense></ErrorBoundary>
       </ToastProvider>
     );
   }
@@ -98,9 +99,11 @@ export default function App() {
         </nav>
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1280px] px-6 py-6">
-            <Suspense fallback={<Loading rows={6} />}>
-              <Page key={page.id} />
-            </Suspense>
+            <ErrorBoundary key={page.id + route.params.toString()} label={page.label}>
+              <Suspense fallback={<Loading rows={6} />}>
+                <Page key={page.id} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>

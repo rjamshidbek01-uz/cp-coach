@@ -114,10 +114,13 @@ function Notifications() {
 function Ai() {
   const st = useQuery<any>("ai.status");
   const [key, setKey] = useState("");
-  const [models, setModels] = useState<string[] | null>(null);
+  const [models, setModels] = useState<any[] | null>(null);
   const { run, busy } = useAction();
   const s = st.data;
-  const modelList: string[] = models ?? s?.cached_models ?? [];
+  // Groq returns model objects ({id, owned_by, context_window}); older caches may hold plain ids.
+  const raw: any[] = models ?? s?.cached_models ?? [];
+  const modelList = raw.map((m: any) => (typeof m === "string" ? { id: m } : m)).filter((m: any) => typeof m?.id === "string");
+  const ctx = (id: string) => modelList.find((m: any) => m.id === id)?.context_window;
   return (
     <div className="space-y-4">
       <Card title="Groq API key" subtitle="Stored in the Windows Credential Manager. Never written to the database, exports, logs or the interface.">
@@ -135,8 +138,8 @@ function Ai() {
       <SettingsGroup k="ai" title="Model">
         {([d, p]) => <>
           <div className="grid gap-3 md:grid-cols-[1fr_auto_140px_140px] md:items-end">
-            <Field label="Model">{(id) => <Select id={id} value={d.model} onChange={(e) => p({ model: e.target.value })}>{[...new Set([d.model, ...modelList])].map((m) => <option key={m} value={m}>{m}</option>)}</Select>}</Field>
-            <Button icon={<RefreshCw className="h-4 w-4" />} busy={busy === "m"} disabled={!s?.configured} onClick={async () => { const r: any = await run("m", () => call("ai.models")); if (r) setModels(r); }}>Load models</Button>
+            <Field label="Model">{(id) => <Select id={id} value={d.model} onChange={(e) => p({ model: e.target.value })}>{[...new Set<string>([d.model, ...modelList.map((m: any) => m.id)])].map((m) => <option key={m} value={m}>{m}{ctx(m) ? ` (${Math.round(ctx(m) / 1000)}k context)` : ""}</option>)}</Select>}</Field>
+            <Button icon={<RefreshCw className="h-4 w-4" />} busy={busy === "m"} disabled={!s?.configured} onClick={async () => { const r: any = await run("m", () => call("ai.models"), (x: any) => `${x.length} models available`); if (r) setModels(r); }}>Load models</Button>
             <Field label="Temperature">{(id) => <Input id={id} type="number" step={0.1} min={0} max={1.5} value={d.temperature} onChange={(e) => p({ temperature: Number(e.target.value) })} />}</Field>
             <Field label="Max tokens">{(id) => <Input id={id} type="number" min={200} max={4000} value={d.max_tokens} onChange={(e) => p({ max_tokens: Number(e.target.value) })} />}</Field>
           </div>
