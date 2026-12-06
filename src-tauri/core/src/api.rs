@@ -32,6 +32,17 @@ fn path_arg(args: &Value, k: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(req_s(args, k)?))
 }
 
+fn minutes_between(a: &Value, b: &Value) -> Option<i64> {
+    let p = |v: &Value| v.as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+    Some((p(b)? - p(a)?).num_minutes())
+}
+
+/// Coarse, allowlisted analytics only: the contest kind and a duration range.
+fn track_contest(core: &Core, p: &Value) {
+    let minutes = minutes_between(&p["started_at"], &p["ended_at"]).filter(|m| *m > 0 && p["kind"] != "past").or_else(|| p["duration_min"].as_i64());
+    core.telemetry.track_contest_completed(p["kind"].as_str().unwrap_or(""), minutes);
+}
+
 pub const SECRET_NAMES: &[&str] = &["clist_username", "clist_api_key"];
 
 pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value> {
@@ -120,6 +131,25 @@ pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value> {
         }
         "sync.runs" => sync::recent_runs(db, i(a, "limit").unwrap_or(50)),
 
+        "telemetry.status" => core.telemetry.status(),
+        "telemetry.set_consent" => {
+            let granted = b(a, "granted").ok_or_else(|| CoachError::Invalid("missing 'granted'".into()))?;
+            let r = core.telemetry.set_consent(granted, crate::time::now())?;
+            if granted {
+                let t = core.telemetry.clone();
+                tokio::spawn(async move { t.flush(crate::time::now()).await; });
+            }
+            Ok(r)
+        }
+        "telemetry.clear_queue" => {
+            let n = core.telemetry.clear_queue()?;
+            Ok(json!({"deleted": n}))
+        }
+        // Real foreground interaction reported by the UI. The desktop shell uses
+        // its own command that checks the window state before calling this.
+        "telemetry.activity" => core.telemetry.record_activity(crate::time::now(), b(a, "foreground").unwrap_or(false)),
+        "telemetry.flush" => Ok(serde_json::to_value(core.telemetry.flush(crate::time::now()).await)?),
+
         "contests.list" => contests::list(db, &parse(a)?),
         "contests.upcoming" => contests::upcoming(db, i(a, "limit").unwrap_or(30)),
         "contests.add_manual" => contests::add_manual(db, &parse(a)?),
@@ -127,7 +157,15 @@ pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value> {
         "contests.start" => contests::start(db, &parse(a)?),
         "contests.event" => contests::add_event(db, &parse(a)?),
         "contests.delete_event" => contests::delete_event(db, req_i(a, "id")?).and_then(|_| ok()),
-        "contests.finish" => contests::finish(db, req_i(a, "id")?, i(a, "rank"), i(a, "rating_change"), s(a, "notes")),
+        "contests.finish" => {
+            let id = req_i(a, "id")?;
+            let was_running = contests::get(db, id).map(|p| p["status"] == "running").unwrap_or(false);
+            let r = contests::finish(db, id, i(a, "rank"), i(a, "rating_change"), s(a, "notes"))?;
+            if was_running {
+                track_contest(core, &r);
+            }
+            Ok(r)
+        }
         "contests.set_result" => contests::set_problem_result(db, req_i(a, "id")?, &req_s(a, "label")?, a.get("score").and_then(|x| x.as_f64()), b(a, "solved")),
         "contests.get" => contests::get(db, req_i(a, "id")?),
         "contests.participations" => contests::list_participations(db, i(a, "limit").unwrap_or(100)),
@@ -171,7 +209,22 @@ pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value> {
         "sessions.list" => sessions::list(db, s(a, "from").as_deref(), s(a, "to").as_deref(), s(a, "status").as_deref()),
         "sessions.get" => sessions::get(db, req_i(a, "id")?),
         "sessions.start" => sessions::start(db, req_i(a, "id")?),
-        "sessions.complete" => sessions::complete(db, req_i(a, "id")?),
+        "sessions.complete" => {
+            let id = req_i(a, "id")?;
+            let before = sessions::get(db, id)?;
+            let linked_running = before["participation_id"].as_i64().and_then(|p| contests::get(db, p).ok()).filter(|p| p["status"] == "running");
+            let r = sessions::complete(db, id)?;
+            if before["status"] != "completed" {
+                let minutes = minutes_between(&r["started_at"], &r["ended_at"]);
+                core.telemetry.track_training_completed(r["session_type"].as_str().unwrap_or(""), minutes);
+                if let Some(p) = linked_running {
+                    if let Ok(p) = contests::get(db, p["id"].as_i64().unwrap_or(0)) {
+                        track_contest(core, &p);
+                    }
+                }
+            }
+            Ok(r)
+        }
         "sessions.cancel" => sessions::cancel(db, req_i(a, "id")?),
         "sessions.delete" => sessions::delete(db, req_i(a, "id")?).and_then(|_| ok()),
         "sessions.plan_week" => sessions::plan_week(db, s(a, "start").as_deref(), i(a, "days").unwrap_or(7).clamp(1, 14)),

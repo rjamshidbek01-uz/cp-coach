@@ -6,6 +6,7 @@ import { useQuery } from "./lib/hooks";
 import { go, useRoute } from "./lib/router";
 import { cx, Loading, ToastProvider } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ActivityTracker, ConsentDialog } from "./components/Privacy";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Plan = lazy(() => import("./pages/Plan"));
@@ -95,7 +96,7 @@ export default function App() {
             })}
           </ul>
           <FocusPill />
-          <div className="flex items-center gap-1.5 border-t border-ink-800 px-4 py-2 text-[11px] text-ink-500"><CalendarClock className="h-3 w-3" /> Data stored locally</div>
+          <div className="flex items-center gap-1.5 border-t border-ink-800 px-4 py-2 text-[11px] text-ink-500"><CalendarClock className="h-3 w-3" /> Training data stored locally</div>
         </nav>
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1280px] px-6 py-6">
@@ -107,6 +108,10 @@ export default function App() {
           </div>
         </main>
       </div>
+      <ErrorBoundary label="Privacy">
+        <ConsentDialog />
+        <ActivityTracker />
+      </ErrorBoundary>
     </ToastProvider>
   );
 }

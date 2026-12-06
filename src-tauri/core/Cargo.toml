@@ -1,6 +1,6 @@
 [package]
 name = "coach-core"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 
 [lib]
@@ -17,6 +17,8 @@ chrono = { version = "0.4.45", features = ["serde"] }
 csv = "1.4.0"
 log = "0.4.35"
 once_cell = "1.21.4"
+posthog = { version = "1.17.0", default-features = false, features = ["async-client"] }
+uuid = { version = "1", features = ["v4"] }
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "gzip", "native-tls"] }
 rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Database, Download, HardDriveDownload, KeyRound, RefreshCw, RotateCcw, Upload } from "lucide-react";
 import { call, isDesktop, mutate, pickDirectory, pickOpenPath, pickSavePath } from "../lib/api";
 import { useQuery } from "../lib/hooks";
+import { PrivacySettings } from "../components/Privacy";
 import { fmtDateTime, setDisplayOffset } from "../lib/format";
 import { go, useRoute } from "../lib/router";
 import { Badge, Button, Card, Checkbox, Confirm, ErrorBox, Field, Input, Loading, Note, PageHeader, Select, Table, Td, Textarea, cx, useAction } from "../components/ui";
@@ -283,7 +284,7 @@ function Data() {
 
 const TABS = [
   { id: "profile", label: "Profile & goals" }, { id: "planning", label: "Planning" }, { id: "notifications", label: "Notifications" },
-  { id: "ai", label: "AI" }, { id: "tqi", label: "TQI weights" }, { id: "app", label: "App" }, { id: "data", label: "Data & backup" },
+  { id: "ai", label: "AI" }, { id: "tqi", label: "TQI weights" }, { id: "app", label: "App" }, { id: "privacy", label: "Privacy" }, { id: "data", label: "Data & backup" },
 ] as const;
 
 export default function Settings() {
@@ -303,6 +304,7 @@ export default function Settings() {
           {tab === "ai" && <Ai />}
           {tab === "tqi" && <Tqi />}
           {tab === "app" && <AppSettings />}
+          {tab === "privacy" && <PrivacySettings />}
           {tab === "data" && <Data />}
         </div>
       </div>

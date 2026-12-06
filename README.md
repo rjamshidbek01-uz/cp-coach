@@ -5,7 +5,7 @@ A personal competitive programming coach for **Windows 10/11**. It plans trainin
 It is built for one user preparing for the **Uzbekistan IOI TST 2 (February 2027)**, with Codeforces Expert (1600) as a secondary goal. All of these defaults can be changed in Settings.
 
 - Runs in the system tray: reminders, background sync and a compact "today" view.
-- Data stays on your machine (SQLite in `%APPDATA%\com.cpcoach.desktop`). It works offline, except for sync and AI.
+- Your training data stays on your machine (SQLite in `%APPDATA%\com.cpcoach.desktop`). It works offline, except for sync and AI. The only exception is **optional, opt-in usage analytics**, which send a few anonymous usage events to PostHog. These are off unless you enable them; see [Privacy and analytics](#privacy-and-analytics).
 - No fake data. Problems and contests come from the platforms or from your own imports, and manually entered contests are always marked *unverified*.
 
 ---
@@ -33,6 +33,39 @@ The key is never written to the database, exports, logs, the UI or source contro
 
 ---
 
+## Privacy and analytics
+
+**What stays on your computer:**
+
+- Problems, attempts and submissions.
+- Handles, code, notes and task titles.
+- AI chats, ratings and contest results.
+- The timetable, settings and API keys.
+
+None of this is sent to the developer. Network traffic goes only to the problem sources you sync, to Groq (when you use the AI coach), and to PostHog if you opt in to analytics.
+
+**Analytics are opt-in.** On first launch CP Coach asks whether to *enable anonymous usage analytics*. Nothing is collected or sent unless you choose to enable them, and every feature works the same either way. If enabled, only these events are sent:
+
+| Event | Contents |
+|---|---|
+| `app_first_open` | Sent once per installation. |
+| `app_session_started` | Real foreground use after 30 or more minutes without interaction. Tray use and idle time are not counted. |
+| `training_session_completed` | Session type and a duration range, such as `1-2h`. |
+| `contest_session_completed` | Contest kind and a duration range. |
+| `app_updated` | The previous version. |
+
+Each event also carries the app version and the OS name. Location lookup from your IP address is disabled.
+
+**The identifier is a random ID for this installation.** It is created on your computer and is not derived from your name, account, hardware or network address. It identifies an *installation*, not a verified person.
+
+**To disable analytics:** go to **Settings → Privacy → Disable analytics**. This stops collection immediately and deletes any events not yet sent. *Delete queued events* clears the queue at any time, and *What is collected* lists every event.
+
+Analytics state is kept in `telemetry.db`, separately from your data, so it is never part of exports or backups. If PostHog is unreachable, events wait in a small local queue (at most 500 events, kept for 30 days) and the app is unaffected.
+
+Full details, the dashboard definitions and the developer setup are in [docs/analytics.md](docs/analytics.md).
+
+---
+
 ## What it does
 
 | Section | What it does |
@@ -50,7 +83,7 @@ The key is never written to the database, exports, logs, the UI or source contro
 | **AI Coach** | Tutor chat and failure diagnosis. Each problem has a strict **hint ladder** (levels 1–4, never code), a separate solution-review mode behind a confirmation, and post-solve code review. |
 | **Focus** | Work/break timer. **Only work intervals count**; app uptime and sleep do not. |
 | **Sources & Sync** | Per-source status, a capability matrix, sync history, intervals and the optional CLIST credentials. A failing source never blocks the others. |
-| **Settings** | Profile and goals, planning, notifications (quiet hours, rate limit), AI, TQI weights, app behaviour (tray, autostart), and data (export, backup, restore). |
+| **Settings** | Profile and goals, planning, notifications (quiet hours, rate limit), AI, TQI weights, app behaviour (tray, autostart), privacy (opt-in analytics), and data (export, backup, restore). |
 | **Tray** | Left-click: compact today view. Menu: open, today, focus, sync now, quit. Closing the window keeps the app in the tray. |
 
 ### Honesty rules built into the data model
@@ -114,11 +147,16 @@ src-tauri/core/          All application logic (no Tauri dependency)
   src/sync.rs            Sync manager: dedupe, back-off, per-source isolation, run log
   src/ai.rs              Groq client, hint ladder, tutor, review, coach
   src/analytics.rs       Topic stats, weaknesses, TQI, weekly reports
+  src/telemetry.rs       Opt-in PostHog usage analytics (consent, allowlist, queue, sessions)
   tests/acceptance.rs    Acceptance tests 1–10
+  tests/analytics.rs     Analytics acceptance tests (mock PostHog server)
+scripts/posthog-dashboard.mjs        Creates the PostHog adoption dashboard (run by the developer)
 scripts/verify-windows-install.ps1   Installs, launches and uninstalls a built installer
 ```
 
 Data model: `settings`, `problems`, `problem_progress`, `attempt_log`, `submissions`, `contests`, `contest_participation`, `contest_problems`, `contest_events`, `timetable_entries`, `training_sessions`, `tasks`, `focus_sessions`, `focus_intervals`, `mistakes`, `observations`, `review_items`, `recall_attempts`, `topics`, `topic_edges`, `topic_self_assessment`, `ai_threads`, `ai_messages`, `editorial_access`, `weekly_reports`, `weakness_history`, `rating_history`, `sync_state`, `sync_runs`, `http_cache`, `notification_log`.
+
+Analytics state (consent, installation ID, unsent queue) is in a separate `telemetry.db`, so it is excluded from exports and backups.
 
 Before applying a migration, the app copies the database to `coach.pre-vN.bak`. The last 10 daily backups are kept in `%APPDATA%\com.cpcoach.desktop\backups`.
 
@@ -126,7 +164,7 @@ Before applying a migration, the app copies the database to `coach.pre-vN.bak`. 
 
 Run each suite separately.
 
-Rust unit tests and acceptance tests 1–10:
+Rust unit tests, acceptance tests 1–10 and the analytics acceptance tests:
 
 ```bash
 cargo test --manifest-path src-tauri/Cargo.toml -p coach-core
@@ -159,6 +197,8 @@ The acceptance tests in `src-tauri/core/tests/acceptance.rs` go through the same
 | 9 | Reports use real data and flag insufficient samples | `t09_reports_use_real_data_and_flag_small_samples` |
 | 10 | Data survives restarts and updates | `t10_data_survives_restart_and_update` |
 
+The analytics criteria (no events before consent, stable ID, session counting, tray not counted, DAU/WAU/MAU, opt-out, outage tolerance) are covered by `src-tauri/core/tests/analytics.rs`. See [docs/analytics.md](docs/analytics.md#tests).
+
 ---
 
 ## Building the Windows release
@@ -169,6 +209,7 @@ The **`.github/workflows/windows-release.yml`** workflow runs on `windows-latest
 
 1. **build**
    1. Type-checks the frontend and runs the frontend unit tests.
+      The build step reads the optional `POSTHOG_PROJECT_KEY` secret and `POSTHOG_HOST` variable. Without them, the installers have analytics unavailable.
    2. Runs the Rust unit and acceptance tests **on Windows**.
    3. Builds the **NSIS `.exe`** and **MSI** installers for `x86_64-pc-windows-msvc`.
    4. Uploads them, with SHA-256 checksums, as the artifact `cp-coach-windows-installers`.

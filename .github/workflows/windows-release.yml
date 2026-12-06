@@ -57,6 +57,12 @@ jobs:
         run: cargo test -p coach-core --target ${{ env.TARGET }}
 
       - name: Build installers
+        env:
+          # Optional, opt-in analytics. A PostHog *project* key (phc_…) is
+          # write-only and meant to ship in clients; without it the build has
+          # analytics unavailable. Never put a personal (phx_) key here.
+          POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: npx tauri build --target ${{ env.TARGET }} --bundles nsis,msi --ci
 
       - name: Collect installers

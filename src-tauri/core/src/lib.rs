@@ -26,6 +26,7 @@ pub mod sources;
 pub mod srs;
 pub mod sync;
 pub mod taxonomy;
+pub mod telemetry;
 pub mod time;
 
 use std::collections::HashMap;
@@ -53,26 +54,43 @@ pub struct Core {
     pub http: http::Http,
     pub notifier: Arc<dyn Notifier>,
     pub data_dir: PathBuf,
+    /// Opt-in analytics; its state lives in `telemetry.db`, outside exports and backups.
+    pub telemetry: telemetry::Telemetry,
     locks: Arc<std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Core {
     pub fn open(data_dir: &Path, notifier: Arc<dyn Notifier>) -> Result<Core> {
+        Self::open_with(data_dir, notifier, telemetry::Config::from_env(env!("CARGO_PKG_VERSION")))
+    }
+
+    pub fn open_with(data_dir: &Path, notifier: Arc<dyn Notifier>, telemetry_cfg: telemetry::Config) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         let db = db::Db::open(&data_dir.join("coach.db"))?;
-        Self::with_db(db, data_dir, notifier)
+        // Analytics must never stop the app from starting: if its file cannot be
+        // opened, run with analytics unavailable.
+        let tel = match telemetry::Telemetry::open(&data_dir.join("telemetry.db"), telemetry_cfg.clone()) {
+            Ok(t) => t,
+            Err(e) => {
+                log::warn!("analytics disabled: cannot open telemetry.db: {e}");
+                telemetry::Telemetry::in_memory(telemetry::Config::new(None, None, &telemetry_cfg.app_version))?
+            }
+        };
+        Self::with_db(db, data_dir, notifier, tel)
     }
 
+    /// In-memory core for tests. Analytics have no project key, so nothing can be sent.
     pub fn in_memory() -> Result<Core> {
         let dir = std::env::temp_dir().join("cp-coach-test");
-        Self::with_db(db::Db::open_in_memory()?, &dir, Arc::new(NullNotifier))
+        let tel = telemetry::Telemetry::in_memory(telemetry::Config::new(None, None, env!("CARGO_PKG_VERSION")))?;
+        Self::with_db(db::Db::open_in_memory()?, &dir, Arc::new(NullNotifier), tel)
     }
 
-    fn with_db(db: db::Db, data_dir: &Path, notifier: Arc<dyn Notifier>) -> Result<Core> {
+    fn with_db(db: db::Db, data_dir: &Path, notifier: Arc<dyn Notifier>, telemetry: telemetry::Telemetry) -> Result<Core> {
         taxonomy::seed(&db)?;
         sync::ensure_state_rows(&db)?;
         let http = http::Http::new(db.clone())?;
-        Ok(Core { db, http, notifier, data_dir: data_dir.to_path_buf(), locks: Arc::new(std::sync::Mutex::new(HashMap::new())) })
+        Ok(Core { db, http, notifier, data_dir: data_dir.to_path_buf(), telemetry, locks: Arc::new(std::sync::Mutex::new(HashMap::new())) })
     }
 
     pub fn source_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {

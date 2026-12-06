@@ -27,10 +27,16 @@ impl Notifier for TauriNotifier {
 }
 
 #[tauri::command]
-async fn invoke_core(core: tauri::State<'_, Core>, cmd: String, args: Option<Value>) -> Result<Value, ErrorPayload> {
+async fn invoke_core(app: AppHandle, core: tauri::State<'_, Core>, cmd: String, args: Option<Value>) -> Result<Value, ErrorPayload> {
     let core = core.inner().clone();
     let args = args.unwrap_or(Value::Null);
-    let args = if args.is_null() { serde_json::json!({}) } else { args };
+    let mut args = if args.is_null() { serde_json::json!({}) } else { args };
+    if cmd == "telemetry.activity" {
+        // The UI only reports that an interaction happened. Whether the app is
+        // really in the foreground is decided here from the window state, so a
+        // hidden, minimised, unfocused or tray-only app never counts as active.
+        args = serde_json::json!({"foreground": main_in_foreground(&app)});
+    }
     // Run on a worker thread: database work is synchronous.
     let res = tauri::async_runtime::spawn(async move { api::dispatch(&core, &cmd, args).await }).await;
     match res {
@@ -50,6 +56,27 @@ async fn invoke_core(core: tauri::State<'_, Core>, cmd: String, args: Option<Val
 fn open_main(app: AppHandle, route: String) {
     let route: String = route.chars().filter(|c| c.is_ascii_alphanumeric() || "/?=&_-".contains(*c)).collect();
     navigate_main(&app, &route);
+}
+
+fn main_in_foreground(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
+        .unwrap_or(false)
+}
+
+/// Delivers queued analytics events (only exist after opt-in) on their own
+/// task, so a slow or unreachable PostHog never delays sync, reminders or the UI.
+fn spawn_analytics(core: Core) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        loop {
+            let r = core.telemetry.flush(coach_core::time::now()).await;
+            if r.attempted > 0 {
+                log::info!("analytics: {} delivered, {} retrying, {} dropped", r.delivered, r.retrying, r.dropped);
+            }
+            tokio::time::sleep(Duration::from_secs(120)).await;
+        }
+    });
 }
 
 fn show_main(app: &AppHandle) {
@@ -169,7 +196,13 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
-            let core = Core::open(&data_dir, Arc::new(TauriNotifier(handle.clone())))?;
+            let version = app.package_info().version.to_string();
+            let core = Core::open_with(&data_dir, Arc::new(TauriNotifier(handle.clone())), coach_core::telemetry::Config::from_env(&version))?;
+            // Local bookkeeping only (first-seen time, version); queues
+            // `app_updated` only if the user has opted in to analytics.
+            if let Err(e) = core.telemetry.on_startup(coach_core::time::now()) {
+                log::warn!("analytics state unavailable: {e}");
+            }
             log::info!("CP Coach {} started; data in {}", env!("CARGO_PKG_VERSION"), data_dir.display());
             app.manage(core.clone());
 
@@ -216,6 +249,7 @@ pub fn run() {
                 show_main(&handle);
             }
             update_tray(&handle, &core);
+            spawn_analytics(core.clone());
             spawn_background(handle, core);
             Ok(())
         })
