@@ -1,0 +1,46 @@
+# Creates the "CP Coach adoption" dashboard in PostHog. Run it once, by hand:
+# Actions → "PostHog dashboard setup" → Run workflow.
+#
+# Needs the repository secret POSTHOG_PERSONAL_API_KEY (phx_…, scopes
+# dashboard:write, insight:write, project:write). This key is used only here,
+# never in the app build. Delete the secret (and the key in PostHog) afterwards.
+name: PostHog dashboard setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "PostHog project ID (the number in .../project/12345/...)"
+        required: true
+      region:
+        description: "PostHog region"
+        type: choice
+        options: [eu, us]
+        default: eu
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create dashboard
+        env:
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ inputs.project_id }}
+          POSTHOG_APP_HOST: ${{ inputs.region == 'eu' && 'https://eu.posthog.com' || 'https://us.posthog.com' }}
+        run: |
+          if [ -z "$POSTHOG_PERSONAL_API_KEY" ]; then
+            echo "::error::Add the repository secret POSTHOG_PERSONAL_API_KEY first."
+            exit 1
+          fi
+          case "$POSTHOG_PROJECT_ID" in
+            ''|*[!0-9]*) echo "::error::project_id must be a number"; exit 1 ;;
+          esac
+          node scripts/posthog-dashboard.mjs
