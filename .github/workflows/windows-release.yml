@@ -58,11 +58,12 @@ jobs:
 
       - name: Build installers
         env:
+          # The project is in PostHog EU; set the POSTHOG_HOST variable to override.
           # Optional, opt-in analytics. A PostHog *project* key (phc_…) is
           # write-only and meant to ship in clients; without it the build has
           # analytics unavailable. Never put a personal (phx_) key here.
           POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
-          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST || 'https://eu.i.posthog.com' }}
         run: npx tauri build --target ${{ env.TARGET }} --bundles nsis,msi --ci
 
       - name: Collect installers

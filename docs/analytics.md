@@ -96,7 +96,7 @@ The core starts a new `app_session_started` only when the previous real interact
 2. Copy the **project API key** (`phc_…`). This key is write-only and is designed to be embedded in clients. Never use a personal (`phx_…`) or secret (`phs_…`) key in the app: the app refuses any key that does not start with `phc_`.
 3. In the GitHub repository settings:
    - **Secrets → Actions:** add `POSTHOG_PROJECT_KEY` = `phc_…`.
-   - **Variables:** optionally add `POSTHOG_HOST`, for example `https://eu.i.posthog.com` for the EU region. The default is `https://us.i.posthog.com`.
+   - **Variables:** optionally add `POSTHOG_HOST`. The release workflow defaults to `https://eu.i.posthog.com` (this project is in the EU region); set it to `https://us.i.posthog.com` for a US project.
 
    The Windows release workflow passes both to `tauri build`, and they are compiled into the core with `option_env!`.
 
