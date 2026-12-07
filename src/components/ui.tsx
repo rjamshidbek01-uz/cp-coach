@@ -42,7 +42,7 @@ export function Button({ variant = "secondary", size = "md", busy, icon, classNa
   }[variant];
   const s = size === "sm" ? "h-7 px-2.5 text-xs gap-1.5" : "h-9 px-3.5 text-sm gap-2";
   return (
-    <button {...rest} disabled={disabled || busy} className={cx("inline-flex select-none items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50", v, s, className)}>
+    <button {...rest} disabled={disabled || busy} className={cx("inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50", v, s, className)}>
       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : icon}
       {children}
     </button>

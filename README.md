@@ -10,6 +10,24 @@ It is built for one user preparing for the **Uzbekistan IOI TST 2 (February 2027
 
 ---
 
+## Screenshots
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+| | |
+|---|---|
+| ![Training plan](docs/screenshots/plan.png) **Training plan** built around your timetable | ![Recommended problems](docs/screenshots/problems.png) **Recommended problems** with the reason for each pick |
+| ![Contest calendar](docs/screenshots/contests.png) **Contest calendar** from Codeforces, AtCoder and DMOJ | ![Contest history](docs/screenshots/contest-analysis.png) **Contest history** and post-contest analysis |
+| ![Sessions](docs/screenshots/sessions.png) **Sessions** with honest independent / assisted tracking | ![Analytics](docs/screenshots/analytics.png) **Analytics** of your own progress |
+| ![Weaknesses](docs/screenshots/weaknesses.png) **Weaknesses & reports** | ![Knowledge graph](docs/screenshots/graph.png) **Knowledge graph** of topics |
+| ![Notebook](docs/screenshots/notebook.png) **Notebook** with spaced-repetition recall | ![Timetable](docs/screenshots/timetable.png) **Timetable** of school and fixed commitments |
+| ![Focus mode](docs/screenshots/focus.png) **Focus mode** work/break timer | ![Sources & sync](docs/screenshots/sources.png) **Sources & sync** status per platform |
+| ![First-launch notice](docs/screenshots/analytics-notice.png) **First-launch analytics notice** (Keep on / Turn off) | ![Privacy settings](docs/screenshots/settings-privacy.png) **Privacy settings** |
+
+*The problems and contests shown were synced from the real platforms. The training history (sessions, attempts, notes, timetable) is a demo profile created for these screenshots.*
+
+---
+
 ## Install (Windows)
 
 1. Download **`CP Coach_<version>_x64-setup.exe`** from the latest successful **Windows release** workflow run (Actions → *Windows release* → artifact `cp-coach-windows-installers`), or from a GitHub Release.
