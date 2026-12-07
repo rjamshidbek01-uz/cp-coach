@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "cp-coach"
-version = "1.1.0"
+version = "1.2.0"
 description = "Personal competitive programming coach"
 edition = "2021"
 default-run = "cp-coach"

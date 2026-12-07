@@ -4,8 +4,8 @@
 //!
 //! | # | Criterion | Test |
 //! |---|-----------|------|
-//! | 1 | No event is sent before consent | `a1_nothing_is_sent_before_consent` |
-//! | 2 | A consented installation keeps its ID across restarts | `a2_installation_id_is_stable_across_restarts` |
+//! | 1 | On by default; turning it off at first launch sends nothing | `a1_on_by_default_and_turning_off_at_first_launch_sends_nothing` |
+//! | 2 | An installation keeps its ID across restarts | `a2_installation_id_is_stable_across_restarts` |
 //! | 3 | An active session is counted correctly | `a3_active_session_is_counted_once` |
 //! | 4 | Background tray use is not counted | `a4_tray_and_background_use_is_not_counted` |
 //! | 5 | DAU, WAU and MAU can be calculated | `a5_dau_wau_mau_from_session_events` |
@@ -110,21 +110,40 @@ async fn flush(core: &Core) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a1_nothing_is_sent_before_consent() {
+async fn a1_on_by_default_and_turning_off_at_first_launch_sends_nothing() {
+    // Default: a fresh installation sends without any action.
     let mock = Mock::start();
     let dir = tempfile::tempdir().unwrap();
     let core = open(dir.path(), &mock.url);
-    assert_eq!(call(&core, "telemetry.status", json!({})).await["consent"], "unset");
+    let st = call(&core, "telemetry.status", json!({})).await;
+    assert_eq!(st["consent"], "unset");
+    assert_eq!(st["enabled"], true);
+    call(&core, "telemetry.activity", json!({"foreground": true})).await;
+    use_the_app(&core).await;
+    // Nothing leaves during the first minutes, while the notice can still be answered.
+    assert_eq!(flush(&core).await["attempted"], 0);
+    let r = core.telemetry.flush(Utc::now() + Duration::minutes(3)).await;
+    assert!(r.error.is_none(), "{r:?}");
+    let mut names = mock.names();
+    names.sort();
+    assert_eq!(names, vec!["app_first_open", "app_session_started", "contest_session_completed", "training_session_completed"]);
+
+    // "Turn off" in the first-launch notice, before the first delivery: nothing
+    // is ever sent, and the queued first open is deleted.
+    let mock = Mock::start();
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path(), &mock.url);
+    let st = call(&core, "telemetry.set_consent", json!({"granted": false})).await;
+    assert_eq!(st["queued"], 0);
     call(&core, "telemetry.activity", json!({"foreground": true})).await;
     use_the_app(&core).await;
     flush(&core).await;
-    // Declining is also "no consent".
-    call(&core, "telemetry.set_consent", json!({"granted": false})).await;
-    call(&core, "telemetry.activity", json!({"foreground": true})).await;
+    drop(core);
+    let core = open(dir.path(), &mock.url); // restart: the choice is kept
     use_the_app(&core).await;
     flush(&core).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    assert!(mock.bodies.lock().unwrap().is_empty(), "requests were made before consent");
+    assert!(mock.bodies.lock().unwrap().is_empty(), "requests were made after turning analytics off");
     assert_eq!(core.telemetry.queue_len().unwrap(), 0);
 }
 

@@ -1,21 +1,23 @@
-# Usage analytics (opt-in)
+# Usage analytics (on by default, opt-out)
 
-CP Coach can send a small set of anonymous usage events to [PostHog](https://posthog.com). This lets the developer measure real adoption (how many installations are used, and how often). It is **off until the user enables it**, and every feature works the same when it is off.
+CP Coach can send a small set of anonymous usage events to [PostHog](https://posthog.com). This lets the developer measure real adoption (how many installations are used, and how often). It is **on by default**, the user is told so on first launch, and it can be turned off at any time. Every feature works the same when it is off.
 
 ## What the user controls
 
-On first launch, if the build has analytics configured, a dialog asks whether to **enable anonymous usage analytics**. Closing the dialog sends nothing, and the question returns at the next launch.
+On first launch, if the build has analytics configured, a notice says that **anonymous usage analytics are on**, with **Keep on** and **Turn off**. Closing the notice keeps the default (on) and shows it again at the next launch. An explicit "off" is kept until the user turns analytics back on; it is never reset by restarts or updates.
+
+From the first start, `app_first_open` is queued, and later events are queued as they happen. Until the user answers the notice, nothing is delivered during the first 2 minutes after the first start, so choosing **Turn off** right away means nothing at all is sent.
 
 **Settings → Privacy** offers four controls:
 
 | Control | Effect |
 |---|---|
-| Enable anonymous usage analytics | Collection starts. `app_first_open` is queued once. |
+| Enable anonymous usage analytics | Turns analytics back on after they were turned off. `app_first_open` is queued if it was never delivered. |
 | Disable analytics | Collection stops immediately, and any unsent events are deleted. |
 | What is collected | The exact list of events and properties. It comes from the same code that enforces the allowlist. |
 | Delete queued events | Deletes events still waiting to be sent. |
 
-Consent can be changed at any time.
+The choice can be changed at any time.
 
 ## Identity
 
@@ -32,11 +34,11 @@ Every event carries `app_version` (for example `1.1.0`) and `os` (`windows`, `ma
 
 | Event | When | Extra properties |
 |---|---|---|
-| `app_first_open` | Once per installation, on opt-in. Its timestamp is the time the installation was first opened. | — |
+| `app_first_open` | Once per installation, at the first start while analytics are on. Its timestamp is the time the installation was first opened. | — |
 | `app_session_started` | The user interacts with the app in the foreground after 30 or more minutes without interaction. | — |
 | `training_session_completed` | A training session is marked complete, the first time only. | `session_type` (one of `topic`, `mixed`, `virtual`, `tst_sim`, `cf_prep`, `upsolve`, `revision`), `duration_bucket` |
 | `contest_session_completed` | A running contest participation is finished. | `contest_kind` (`live`, `virtual`, `tst_sim`, `past`), `duration_bucket` |
-| `app_updated` | First start after the version changed, while opted in. | `previous_version` |
+| `app_updated` | First start after the version changed, while analytics are on. | `previous_version` |
 
 `duration_bucket` is one of: `unknown`, `<15m`, `15-30m`, `30-60m`, `1-2h`, `2-3h`, `3-5h`, `5h+`.
 
@@ -100,7 +102,7 @@ The core starts a new `app_session_started` only when the previous real interact
 
    The Windows release workflow passes both to `tauri build`, and they are compiled into the core with `option_env!`.
 
-Builds without a key (local builds, forks) have analytics **unavailable**. They never show the consent dialog and cannot send anything.
+Builds without a key (local builds, forks) have analytics **unavailable**. They never show the analytics notice and cannot send anything.
 
 ## Dashboard
 
@@ -138,17 +140,17 @@ You can also run it from GitHub without installing anything: add the personal ke
 
 | Symptom | Cause and fix |
 |---|---|
-| No consent dialog, and Privacy says "not configured in this build" | The build had no valid `phc_` key. Add `POSTHOG_PROJECT_KEY` as a **repository** secret (not an environment secret) and rebuild. |
+| No analytics notice, and Privacy says "not configured in this build" | The build had no valid `phc_` key. Add `POSTHOG_PROJECT_KEY` as a **repository** secret (not an environment secret) and rebuild. |
 | The app log (`%LOCALAPPDATA%\com.cpcoach.desktop\logs`) says `analytics: N delivered`, but PostHog shows nothing | PostHog accepts events for any key and silently discards unknown ones. Check that Settings → Privacy → *Sent to* is your project's region, and that the secret is **this** project's key. |
-| Events were sent to the wrong region or project before the fix | Those events, including the one-time `app_first_open`, count as delivered. To start fresh, quit the app, delete `%APPDATA%\com.cpcoach.desktop\telemetry.db` (analytics state only), start the app and opt in again. This creates a new installation ID. |
+| Events were sent to the wrong region or project before the fix | Those events, including the one-time `app_first_open`, count as delivered. To start fresh, quit the app, delete `%APPDATA%\com.cpcoach.desktop\telemetry.db` (analytics state only), and start the app again. This creates a new installation ID. |
 | `analytics: delivery failed, will retry later` | A network or server problem. Events stay queued and are retried with back-off; the app is unaffected. |
 
 ## Tests
 
 | Criterion | Test |
 |---|---|
-| No event is sent before consent | `a1_nothing_is_sent_before_consent`, `nothing_is_queued_before_consent` |
-| A consented installation keeps its ID across restarts and updates | `a2_installation_id_is_stable_across_restarts`, `version_change_queues_app_updated_only_when_opted_in` |
+| On by default; nothing is sent once turned off (even at first launch) | `a1_on_by_default_and_turning_off_at_first_launch_sends_nothing`, `on_by_default_and_nothing_once_turned_off` |
+| An installation keeps its ID across restarts and updates | `a2_installation_id_is_stable_across_restarts`, `version_change_queues_app_updated_only_when_enabled` |
 | An active session is counted correctly | `a3_active_session_is_counted_once`, `active_sessions_use_a_30_minute_gap` |
 | Background and tray use is not counted | `a4_tray_and_background_use_is_not_counted`, `background_and_tray_time_is_never_counted`, `src/lib/activity.test.ts` |
 | DAU, WAU and MAU can be calculated | `a5_dau_wau_mau_from_session_events` |

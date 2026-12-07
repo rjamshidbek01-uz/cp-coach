@@ -5,7 +5,7 @@ A personal competitive programming coach for **Windows 10/11**. It plans trainin
 It is built for one user preparing for the **Uzbekistan IOI TST 2 (February 2027)**, with Codeforces Expert (1600) as a secondary goal. All of these defaults can be changed in Settings.
 
 - Runs in the system tray: reminders, background sync and a compact "today" view.
-- Your training data stays on your machine (SQLite in `%APPDATA%\com.cpcoach.desktop`). It works offline, except for sync and AI. The only exception is **optional, opt-in usage analytics**, which send a few anonymous usage events to PostHog. These are off unless you enable them; see [Privacy and analytics](#privacy-and-analytics).
+- Your training data stays on your machine (SQLite in `%APPDATA%\com.cpcoach.desktop`). It works offline, except for sync and AI. The only exception is **anonymous usage analytics**, which send a few usage events to PostHog. They are on by default and can be turned off with one click; see [Privacy and analytics](#privacy-and-analytics).
 - No fake data. Problems and contests come from the platforms or from your own imports, and manually entered contests are always marked *unverified*.
 
 ---
@@ -42,9 +42,9 @@ The key is never written to the database, exports, logs, the UI or source contro
 - AI chats, ratings and contest results.
 - The timetable, settings and API keys.
 
-None of this is sent to the developer. Network traffic goes only to the problem sources you sync, to Groq (when you use the AI coach), and to PostHog if you opt in to analytics.
+None of this is sent to the developer. Network traffic goes only to the problem sources you sync, to Groq (when you use the AI coach), and to PostHog unless you turn analytics off.
 
-**Analytics are opt-in.** On first launch CP Coach asks whether to *enable anonymous usage analytics*. Nothing is collected or sent unless you choose to enable them, and every feature works the same either way. If enabled, only these events are sent:
+**Analytics are on by default, and you can turn them off.** On first launch CP Coach shows a notice that anonymous usage analytics are on, with **Keep on** and **Turn off**. Turning them off deletes anything not yet sent, nothing more is sent, and the choice is kept across restarts and updates. Every feature works the same either way. While analytics are on, only these events are sent:
 
 | Event | Contents |
 |---|---|
@@ -68,11 +68,11 @@ Full details, the dashboard definitions and the developer setup are in [docs/ana
 
 ### For the maintainer: setup and reading the numbers
 
-1. **Configure the build.** Add the PostHog **project** key (`phc_…`) as the repository secret `POSTHOG_PROJECT_KEY`. It must be a *repository* secret, not an environment secret. Builds go to the EU host by default; to use another host, set the repository variable `POSTHOG_HOST`. Builds without the secret have analytics unavailable and never show the consent dialog.
+1. **Configure the build.** Add the PostHog **project** key (`phc_…`) as the repository secret `POSTHOG_PROJECT_KEY`. It must be a *repository* secret, not an environment secret. Builds go to the EU host by default; to use another host, set the repository variable `POSTHOG_HOST`. Builds without the secret have analytics unavailable, never show the analytics notice and cannot send anything.
 2. **Create the dashboard once.** Add a personal key (`phx_…`, scopes Dashboard, Insight and Project: write) as the repository secret `POSTHOG_PERSONAL_API_KEY`. Then run **Actions → PostHog dashboard setup** with your project ID. Delete that secret and the key afterwards. The app never uses the personal key.
 3. **Read the numbers.** On the *CP Coach adoption* dashboard, **Total first opens** is the number of installations, and **DAU / WAU / MAU** count active installations. People and groups lists each installation.
 
-These are **opt-in installations**, not verified people: the real number of users is the same or higher. To leave out your own installation, copy its ID from Settings → Privacy and exclude it with PostHog's *Filter out internal and test users*.
+These are **installations**, not verified people. Installations that turned analytics off are not counted, so the real number of users is the same or higher. To leave out your own installation, copy its ID from Settings → Privacy and exclude it with PostHog's *Filter out internal and test users*.
 
 ---
 
@@ -93,7 +93,7 @@ These are **opt-in installations**, not verified people: the real number of user
 | **AI Coach** | Tutor chat and failure diagnosis. Each problem has a strict **hint ladder** (levels 1–4, never code), a separate solution-review mode behind a confirmation, and post-solve code review. |
 | **Focus** | Work/break timer. **Only work intervals count**; app uptime and sleep do not. |
 | **Sources & Sync** | Per-source status, a capability matrix, sync history, intervals and the optional CLIST credentials. A failing source never blocks the others. |
-| **Settings** | Profile and goals, planning, notifications (quiet hours, rate limit), AI, TQI weights, app behaviour (tray, autostart), privacy (opt-in analytics), and data (export, backup, restore). |
+| **Settings** | Profile and goals, planning, notifications (quiet hours, rate limit), AI, TQI weights, app behaviour (tray, autostart), privacy (usage analytics on/off), and data (export, backup, restore). |
 | **Tray** | Left-click: compact today view. Menu: open, today, focus, sync now, quit. Closing the window keeps the app in the tray. |
 
 ### Honesty rules built into the data model
@@ -157,7 +157,7 @@ src-tauri/core/          All application logic (no Tauri dependency)
   src/sync.rs            Sync manager: dedupe, back-off, per-source isolation, run log
   src/ai.rs              Groq client, hint ladder, tutor, review, coach
   src/analytics.rs       Topic stats, weaknesses, TQI, weekly reports
-  src/telemetry.rs       Opt-in PostHog usage analytics (consent, allowlist, queue, sessions)
+  src/telemetry.rs       PostHog usage analytics (on/off choice, allowlist, queue, sessions)
   tests/acceptance.rs    Acceptance tests 1–10
   tests/analytics.rs     Analytics acceptance tests (mock PostHog server)
 scripts/posthog-dashboard.mjs        Creates the PostHog adoption dashboard (run by the maintainer)
@@ -210,7 +210,7 @@ The acceptance tests in `src-tauri/core/tests/acceptance.rs` go through the same
 | 9 | Reports use real data and flag insufficient samples | `t09_reports_use_real_data_and_flag_small_samples` |
 | 10 | Data survives restarts and updates | `t10_data_survives_restart_and_update` |
 
-The analytics criteria (no events before consent, stable ID, session counting, tray not counted, DAU/WAU/MAU, opt-out, outage tolerance) are covered by `src-tauri/core/tests/analytics.rs`. See [docs/analytics.md](docs/analytics.md#tests).
+The analytics criteria (on by default, nothing after turning off, stable ID, session counting, tray not counted, DAU/WAU/MAU, opt-out, outage tolerance) are covered by `src-tauri/core/tests/analytics.rs`. See [docs/analytics.md](docs/analytics.md#tests).
 
 ---
 

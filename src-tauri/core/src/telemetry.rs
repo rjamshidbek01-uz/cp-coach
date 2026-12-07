@@ -1,7 +1,9 @@
-//! Optional, opt-in product analytics (PostHog).
+//! Optional product analytics (PostHog), on by default with a one-click opt-out.
 //!
 //! Privacy rules enforced here, not in the UI:
-//! - Nothing is queued or sent unless the user has explicitly opted in.
+//! - Collection is on until the user turns it off (a first-launch notice says
+//!   so). An explicit "off" is permanent until the user turns it back on, and
+//!   nothing is queued or sent while it is off.
 //! - Only five allowlisted events exist, each with an allowlist of coarse
 //!   properties. Anything else is rejected before it reaches the queue and again
 //!   before it is sent.
@@ -29,6 +31,10 @@ pub const QUEUE_CAP: i64 = 500;
 pub const QUEUE_MAX_AGE_DAYS: i64 = 30;
 /// An event that failed this many delivery attempts is dropped.
 pub const MAX_ATTEMPTS: i64 = 10;
+/// Before the user has answered the first-launch notice, nothing is delivered
+/// during this many minutes after the first start, so "Turn off" right away
+/// means nothing at all leaves the computer.
+pub const FIRST_LAUNCH_GRACE_MINUTES: i64 = 2;
 const BATCH_SIZE: i64 = 50;
 
 pub const EVENTS: &[&str] = &["app_first_open", "app_session_started", "training_session_completed", "contest_session_completed", "app_updated"];
@@ -256,9 +262,10 @@ impl Telemetry {
     pub fn consent(&self) -> Result<Option<bool>> {
         Ok(self.get("consent")?.map(|v| v == "granted"))
     }
-    /// True only when the user opted in and a project key is configured.
+    /// True when a project key is configured and the user has not turned
+    /// analytics off (on by default).
     pub fn enabled(&self) -> Result<bool> {
-        Ok(self.inner.cfg.available() && self.consent()? == Some(true))
+        Ok(self.inner.cfg.available() && self.consent()? != Some(false))
     }
     pub fn queue_len(&self) -> Result<i64> {
         Ok(self.conn().query_row("SELECT COUNT(*) FROM queue", [], |r| r.get(0))?)
@@ -269,6 +276,7 @@ impl Telemetry {
         Ok(json!({
             "available": self.inner.cfg.available(),
             "consent": match consent { None => "unset", Some(true) => "granted", Some(false) => "denied" },
+            "default_on": true,
             "decided_at": self.get("consent_at")?,
             "enabled": self.enabled()?,
             "queued": self.queue_len()?,
@@ -280,7 +288,7 @@ impl Telemetry {
     }
 
     /// Called once per process start. Records the first-seen time and the
-    /// version locally (no network), and queues `app_updated` when opted in.
+    /// version locally (no network), and queues `app_updated` while analytics are on.
     pub fn on_startup(&self, now: DateTime<Utc>) -> Result<()> {
         if self.get("first_seen_at")?.is_none() {
             self.set("first_seen_at", &iso(now))?;
@@ -293,6 +301,9 @@ impl Telemetry {
             }
         }
         self.set("last_version", &version)?;
+        // On by default: the one-time first open is queued at the first start
+        // (or at the first start of a build that has a project key).
+        self.queue_first_open(now)?;
         self.prune(now)?;
         Ok(())
     }
@@ -305,7 +316,7 @@ impl Telemetry {
         } else {
             self.clear_queue()?;
             self.del("last_activity_at")?;
-            // Drop the SDK client; it is re-created only after a new opt-in.
+            // Drop the SDK client; it is re-created only if analytics are turned back on.
             if let Ok(mut c) = self.inner.client.try_lock() {
                 *c = None;
             }
@@ -315,7 +326,7 @@ impl Telemetry {
 
     /// `app_first_open` is sent at most once per installation, carrying the time
     /// the installation was first opened. It reuses one stored UUID, so even a
-    /// re-queue after an opt-out/opt-in is de-duplicated by PostHog as well.
+    /// re-queue after turning analytics off and on again is de-duplicated by PostHog as well.
     fn queue_first_open(&self, now: DateTime<Utc>) -> Result<()> {
         if !self.enabled()? || self.get("first_open_delivered")?.is_some() {
             return Ok(());
@@ -341,7 +352,7 @@ impl Telemetry {
     }
 
     /// Records real foreground interaction. Returns whether this started a new
-    /// active session. Does nothing (and stores nothing) unless opted in.
+    /// active session. Does nothing (and stores nothing) while analytics are off.
     /// `foreground` must be false for tray, hidden, minimised or unfocused
     /// windows; such calls never count and never extend a session.
     pub fn record_activity(&self, now: DateTime<Utc>, foreground: bool) -> Result<Value> {
@@ -366,7 +377,7 @@ impl Telemetry {
         Ok(json!({"counted": true, "new_session": new_session}))
     }
 
-    /// Queues an allowlisted event when (and only when) the user has opted in.
+    /// Queues an allowlisted event when (and only when) analytics are on.
     /// Returns `Ok(false)` if analytics are off.
     pub fn enqueue_at(&self, event: &str, extra: Value, now: DateTime<Utc>) -> Result<bool> {
         if !self.enabled()? {
@@ -457,7 +468,7 @@ impl Telemetry {
     /// error: failures are recorded on the rows and retried later with back-off.
     pub async fn flush(&self, now: DateTime<Utc>) -> FlushReport {
         let mut rep = FlushReport::default();
-        if !self.enabled().unwrap_or(false) {
+        if !self.enabled().unwrap_or(false) || self.in_first_launch_grace(now) {
             return rep;
         }
         let _one_at_a_time = self.inner.flushing.lock().await;
@@ -466,6 +477,14 @@ impl Telemetry {
             rep.error = Some(e.to_string());
         }
         rep
+    }
+
+    fn in_first_launch_grace(&self, now: DateTime<Utc>) -> bool {
+        if self.consent().ok().flatten().is_some() {
+            return false;
+        }
+        let first = self.get("first_seen_at").ok().flatten().and_then(|t| DateTime::parse_from_rfc3339(&t).ok()).map(|t| t.with_timezone(&Utc));
+        first.map(|f| now < f + Duration::minutes(FIRST_LAUNCH_GRACE_MINUTES)).unwrap_or(false)
     }
 
     async fn flush_inner(&self, now: DateTime<Utc>, rep: &mut FlushReport) -> Result<()> {
@@ -591,16 +610,23 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_queued_before_consent() {
+    fn on_by_default_and_nothing_once_turned_off() {
         let t = Telemetry::in_memory(cfg()).unwrap();
         t.on_startup(t0()).unwrap();
-        assert_eq!(t.status().unwrap()["consent"], "unset");
-        assert_eq!(t.record_activity(t0(), true).unwrap()["counted"], false);
+        let st = t.status().unwrap();
+        assert_eq!(st["consent"], "unset");
+        assert_eq!(st["enabled"], true);
+        assert_eq!(events(&t), vec!["app_first_open"]);
+        assert_eq!(t.record_activity(t0(), true).unwrap()["counted"], true);
+        // Turned off: nothing is queued, and not even local activity state is written.
+        t.set_consent(false, t0()).unwrap();
+        assert_eq!(t.queue_len().unwrap(), 0);
+        assert_eq!(t.record_activity(t0() + Duration::hours(1), true).unwrap()["counted"], false);
         assert!(!t.enqueue_at("app_session_started", json!({}), t0()).unwrap());
         t.track_training_completed("topic", Some(60));
         t.track_contest_completed("virtual", Some(120));
+        t.on_startup(t0() + Duration::days(1)).unwrap();
         assert_eq!(t.queue_len().unwrap(), 0);
-        // Not even local activity state is written without consent.
         assert!(t.get("last_activity_at").unwrap().is_none());
     }
 
@@ -743,14 +769,16 @@ mod tests {
     }
 
     #[test]
-    fn version_change_queues_app_updated_only_when_opted_in() {
+    fn version_change_queues_app_updated_only_when_enabled() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("telemetry.db");
         let t = Telemetry::open(&p, Config::new(Some("phc_testkey123".into()), None, "1.0.0")).unwrap();
         t.on_startup(t0()).unwrap();
         let id = t.installation_id().unwrap();
+        t.set("first_open_delivered", "x").unwrap();
+        t.set_consent(false, t0()).unwrap();
         drop(t);
-        // Update while opted out: recorded locally, nothing queued.
+        // Update while turned off: recorded locally, nothing queued.
         let t = Telemetry::open(&p, Config::new(Some("phc_testkey123".into()), None, "1.0.1")).unwrap();
         t.on_startup(t0()).unwrap();
         assert_eq!(t.queue_len().unwrap(), 0);

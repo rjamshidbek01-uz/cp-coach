@@ -28,7 +28,7 @@ function Categories({ s }: { s: Status }) {
   );
 }
 
-/** Shown once, on first launch, when analytics are available and no choice was made. */
+/** First-launch notice: analytics are on by default; the user can keep them or turn them off. */
 export function ConsentDialog() {
   const q = useQuery<Status>("telemetry.status");
   const [hidden, setHidden] = useState(false);
@@ -36,21 +36,21 @@ export function ConsentDialog() {
   const s = q.data;
   if (!s || hidden || !s.available || s.consent !== "unset") return null;
   const choose = (granted: boolean) => run(granted ? "y" : "n", async () => { await mutate("telemetry.set_consent", { granted }); setHidden(true); },
-    granted ? "Thanks. Anonymous usage analytics are on; you can turn them off in Settings → Privacy." : "Analytics stay off. Nothing is sent.");
+    granted ? "Thanks. You can turn usage analytics off any time in Settings → Privacy." : "Analytics turned off. Unsent events were deleted and nothing more is sent.");
   return (
-    <Modal open wide onClose={() => setHidden(true)} title="Help improve CP Coach?"
+    <Modal open wide onClose={() => setHidden(true)} title="Anonymous usage analytics are on"
       footer={<>
-        <Button variant="ghost" busy={busy === "n"} onClick={() => choose(false)}>Don't send analytics</Button>
-        <Button variant="primary" busy={busy === "y"} onClick={() => choose(true)}>Enable anonymous usage analytics</Button>
+        <Button variant="ghost" busy={busy === "n"} onClick={() => choose(false)}>Turn off</Button>
+        <Button variant="primary" busy={busy === "y"} onClick={() => choose(true)}>Keep on</Button>
       </>}>
       <div className="space-y-3 text-sm text-ink-300">
-        <p>CP Coach can send a few anonymous usage events to PostHog so its developer can see how many installations are actually used. <b className="text-ink-100">It is off unless you enable it</b>, and every feature works the same either way.</p>
+        <p>CP Coach sends a few anonymous usage events to PostHog so its developer can see how many installations are actually used. <b className="text-ink-100">You can turn this off now or at any time</b> in Settings → Privacy, and every feature works the same either way.</p>
         <p>Your training data stays on this computer. Problems, handles, code, notes, task titles, AI chats and results are never sent.</p>
         <details className="rounded-md border border-ink-800 bg-ink-850 px-3 py-2">
           <summary className="cursor-pointer text-ink-200">What would be sent</summary>
           <div className="mt-2"><Categories s={s} /></div>
         </details>
-        <p className="text-xs text-ink-500">You can change this at any time in Settings → Privacy. Closing this dialog sends nothing; it will ask again next time.</p>
+        <p className="text-xs text-ink-500">Turning it off deletes any events not yet sent. If you close this notice, analytics stay on and it is shown again next time.</p>
       </div>
     </Modal>
   );
@@ -80,20 +80,20 @@ export function PrivacySettings() {
   if (q.error) return <ErrorBox error={q.error} onRetry={q.reload} />;
   const s = q.data!;
   const set = (granted: boolean) => run(granted ? "on" : "off", () => mutate("telemetry.set_consent", { granted }),
-    granted ? "Anonymous usage analytics enabled" : "Analytics disabled; unsent events deleted");
+    granted ? "Anonymous usage analytics turned on" : "Analytics turned off; unsent events deleted");
   return (
     <div className="space-y-4">
-      <Card title="Usage analytics" subtitle="Optional and off by default"
+      <Card title="Usage analytics" subtitle="On by default; you can turn it off at any time"
         actions={s.enabled ? <Badge tone="green">On</Badge> : <Badge>Off</Badge>}>
         <div className="space-y-3">
           {!s.available && <Note>Analytics are not configured in this build, so nothing can be sent, whatever the setting below.</Note>}
           <p className="text-sm text-ink-300">
-            {s.consent === "granted" ? "You enabled anonymous usage analytics" : s.consent === "denied" ? "You turned analytics off" : "You have not enabled analytics"}
+            {s.consent === "granted" ? "You chose to keep anonymous usage analytics on" : s.consent === "denied" ? "You turned analytics off" : "Anonymous usage analytics are on (the default)"}
             {s.decided_at && <span className="text-ink-500"> ({fmtDateTime(s.decided_at)})</span>}.
             {" "}With analytics off nothing is collected or sent, and every feature works normally.
           </p>
           <div className="flex flex-wrap gap-2">
-            {s.consent === "granted"
+            {s.consent !== "denied"
               ? <Button busy={busy === "off"} onClick={() => set(false)}>Disable analytics</Button>
               : <Button variant="primary" icon={<ShieldCheck className="h-4 w-4" />} busy={busy === "on"} disabled={!s.available} onClick={() => set(true)}>Enable anonymous usage analytics</Button>}
             <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} busy={busy === "clear"} disabled={!s.queued}
