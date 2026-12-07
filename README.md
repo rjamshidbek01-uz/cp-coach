@@ -62,7 +62,17 @@ Each event also carries the app version and the OS name. Location lookup from yo
 
 Analytics state is kept in `telemetry.db`, separately from your data, so it is never part of exports or backups. If PostHog is unreachable, events wait in a small local queue (at most 500 events, kept for 30 days) and the app is unaffected.
 
+**Where events go:** PostHog Cloud **EU** (`https://eu.i.posthog.com`). Settings → Privacy shows the exact destination and your installation ID.
+
 Full details, the dashboard definitions and the developer setup are in [docs/analytics.md](docs/analytics.md).
+
+### For the maintainer: setup and reading the numbers
+
+1. **Configure the build.** Add the PostHog **project** key (`phc_…`) as the repository secret `POSTHOG_PROJECT_KEY`. It must be a *repository* secret, not an environment secret. Builds go to the EU host by default; to use another host, set the repository variable `POSTHOG_HOST`. Builds without the secret have analytics unavailable and never show the consent dialog.
+2. **Create the dashboard once.** Add a personal key (`phx_…`, scopes Dashboard, Insight and Project: write) as the repository secret `POSTHOG_PERSONAL_API_KEY`. Then run **Actions → PostHog dashboard setup** with your project ID. Delete that secret and the key afterwards. The app never uses the personal key.
+3. **Read the numbers.** On the *CP Coach adoption* dashboard, **Total first opens** is the number of installations, and **DAU / WAU / MAU** count active installations. People and groups lists each installation.
+
+These are **opt-in installations**, not verified people: the real number of users is the same or higher. To leave out your own installation, copy its ID from Settings → Privacy and exclude it with PostHog's *Filter out internal and test users*.
 
 ---
 
@@ -150,7 +160,10 @@ src-tauri/core/          All application logic (no Tauri dependency)
   src/telemetry.rs       Opt-in PostHog usage analytics (consent, allowlist, queue, sessions)
   tests/acceptance.rs    Acceptance tests 1–10
   tests/analytics.rs     Analytics acceptance tests (mock PostHog server)
-scripts/posthog-dashboard.mjs        Creates the PostHog adoption dashboard (run by the developer)
+scripts/posthog-dashboard.mjs        Creates the PostHog adoption dashboard (run by the maintainer)
+docs/analytics.md                    Analytics: events, privacy rules, dashboard definitions, tests
+.github/workflows/windows-release.yml   Tests, builds and verifies the Windows installers
+.github/workflows/posthog-dashboard.yml Manual workflow that runs the dashboard script
 scripts/verify-windows-install.ps1   Installs, launches and uninstalls a built installer
 ```
 
@@ -209,7 +222,7 @@ The **`.github/workflows/windows-release.yml`** workflow runs on `windows-latest
 
 1. **build**
    1. Type-checks the frontend and runs the frontend unit tests.
-      The build step reads the optional `POSTHOG_PROJECT_KEY` secret and `POSTHOG_HOST` variable. Without them, the installers have analytics unavailable.
+      The build step reads the optional `POSTHOG_PROJECT_KEY` secret and the `POSTHOG_HOST` variable (default `https://eu.i.posthog.com`). Without the secret, the installers have analytics unavailable.
    2. Runs the Rust unit and acceptance tests **on Windows**.
    3. Builds the **NSIS `.exe`** and **MSI** installers for `x86_64-pc-windows-msvc`.
    4. Uploads them, with SHA-256 checksums, as the artifact `cp-coach-windows-installers`.

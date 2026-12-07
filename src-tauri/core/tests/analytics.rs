@@ -202,6 +202,13 @@ async fn a3_active_session_is_counted_once() {
     assert_eq!(t["properties"]["session_type"], "revision");
     let c = mock.events().into_iter().find(|e| e["event"] == "contest_session_completed").unwrap();
     assert_eq!(c["properties"]["contest_kind"], "virtual");
+    // A contest recorded afterwards ("past") counts once, with its planned length.
+    let past = call(&core, "contests.start", json!({"title": "IOI 2025 day 1 at home", "kind": "past", "duration_min": 300, "started_at": "2026-11-30T05:00:00Z", "problems": []})).await;
+    call(&core, "contests.finish", json!({"id": past["id"]})).await;
+    flush(&core).await;
+    let pasts: Vec<Value> = mock.events().into_iter().filter(|e| e["properties"]["contest_kind"] == "past").collect();
+    assert_eq!(pasts.len(), 1);
+    assert_eq!(pasts[0]["properties"]["duration_bucket"], "5h+");
     // Completing an already completed session or contest again is not a new event.
     let s = call(&core, "sessions.list", json!({})).await;
     call(&core, "sessions.complete", json!({"id": s[0]["id"]})).await;

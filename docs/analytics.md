@@ -116,6 +116,8 @@ node scripts/posthog-dashboard.mjs --dry-run
 
 The first command creates the dashboard. The second prints the definitions without calling PostHog.
 
+You can also run it from GitHub without installing anything: add the personal key as the repository secret `POSTHOG_PERSONAL_API_KEY`, then run **Actions → PostHog dashboard setup** (`.github/workflows/posthog-dashboard.yml`) with your project ID and region. Delete the secret and the key afterwards.
+
 | Insight | Definition |
 |---|---|
 | Total first opens | Distinct `distinct_id` with `app_first_open`. |
@@ -132,6 +134,15 @@ The first command creates the dashboard. The second prints the definitions witho
 
 **What has not been verified:** the dashboard queries have not been run against a live PostHog project, and the script was not run against PostHog during development. If PostHog rejects a query, open that insight in the PostHog UI and adjust the HogQL there.
 
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| No consent dialog, and Privacy says "not configured in this build" | The build had no valid `phc_` key. Add `POSTHOG_PROJECT_KEY` as a **repository** secret (not an environment secret) and rebuild. |
+| The app log (`%LOCALAPPDATA%\com.cpcoach.desktop\logs`) says `analytics: N delivered`, but PostHog shows nothing | PostHog accepts events for any key and silently discards unknown ones. Check that Settings → Privacy → *Sent to* is your project's region, and that the secret is **this** project's key. |
+| Events were sent to the wrong region or project before the fix | Those events, including the one-time `app_first_open`, count as delivered. To start fresh, quit the app, delete `%APPDATA%\com.cpcoach.desktop\telemetry.db` (analytics state only), start the app and opt in again. This creates a new installation ID. |
+| `analytics: delivery failed, will retry later` | A network or server problem. Events stay queued and are retried with back-off; the app is unaffected. |
+
 ## Tests
 
 | Criterion | Test |
@@ -146,5 +157,6 @@ The first command creates the dashboard. The second prints the definitions witho
 | Event validation | `validation_rejects_anything_outside_the_allowlist`, `only_project_keys_are_accepted` |
 | First-open de-duplication | `first_open_is_queued_once`, and the de-duplication check in `a2` |
 | Bounded queue | `the_queue_is_bounded` |
+| Contests recorded afterwards ("past") count once | `a3_active_session_is_counted_once` |
 
 The `a*` tests use the real command router and the real PostHog SDK against a local mock ingestion server. They assert on what actually goes over the wire.

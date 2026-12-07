@@ -138,7 +138,7 @@ pub struct Config {
     pub app_version: String,
 }
 
-pub const DEFAULT_HOST: &str = "https://us.i.posthog.com";
+pub const DEFAULT_HOST: &str = "https://eu.i.posthog.com";
 
 impl Config {
     /// Reads `POSTHOG_PROJECT_KEY` / `POSTHOG_HOST` baked in at compile time, then

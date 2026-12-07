@@ -154,7 +154,15 @@ pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value> {
         "contests.upcoming" => contests::upcoming(db, i(a, "limit").unwrap_or(30)),
         "contests.add_manual" => contests::add_manual(db, &parse(a)?),
         "contests.delete_manual" => contests::delete_manual(db, req_i(a, "id")?).and_then(|_| ok()),
-        "contests.start" => contests::start(db, &parse(a)?),
+        "contests.start" => {
+            let r = contests::start(db, &parse(a)?)?;
+            // A "past" contest is recorded after it happened, so it is created
+            // already finished and never goes through contests.finish.
+            if r["status"] == "finished" {
+                track_contest(core, &r);
+            }
+            Ok(r)
+        }
         "contests.event" => contests::add_event(db, &parse(a)?),
         "contests.delete_event" => contests::delete_event(db, req_i(a, "id")?).and_then(|_| ok()),
         "contests.finish" => {
